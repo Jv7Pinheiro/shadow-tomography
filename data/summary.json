@@ -1,0 +1,63 @@
+{
+  "seed": 5678,
+  "radius": 0.5,
+  "m_values": [
+    3,
+    5,
+    9,
+    17,
+    33,
+    65
+  ],
+  "epsilons": [
+    0.05,
+    0.075,
+    0.1
+  ],
+  "taus": [
+    0.25,
+    0.4,
+    0.6,
+    0.8,
+    1.0,
+    1.25,
+    1.6,
+    2.0,
+    3.0,
+    4.0
+  ],
+  "repetitions_per_cell": 5000,
+  "measurement_cells": 540,
+  "independent_measurement_repetitions": 2700000,
+  "estimators_paired_on_identical_data": true,
+  "elapsed_seconds": 4.056999177089892,
+  "analytic_risk_check": {
+    "comparisons": 1080,
+    "maximum_absolute_standardized_error": 3.229797920776503,
+    "maximum_relative_error": 0.03626192404348094
+  },
+  "threshold_method": "First grid crossing of maximum empirical failure across three radii; log-N interpolation. CIs are pointwise Wilson intervals, not simultaneous coverage.",
+  "scaling_fits": [
+    {
+      "estimator": "mean",
+      "m_exponent": 1.980903252548686,
+      "inverse_epsilon_exponent": 1.9973954276786,
+      "scaled_tau_threshold_min": 1.083974154618444,
+      "scaled_tau_threshold_max": 1.1707467372799654
+    },
+    {
+      "estimator": "shrinkage",
+      "m_exponent": 1.9846049138963702,
+      "inverse_epsilon_exponent": 2.052659651178719,
+      "scaled_tau_threshold_min": 1.0352900351323764,
+      "scaled_tau_threshold_max": 1.132983172645956
+    },
+    {
+      "estimator": "projection",
+      "m_exponent": 1.980814881377888,
+      "inverse_epsilon_exponent": 1.9975999805981084,
+      "scaled_tau_threshold_min": 1.083974154618444,
+      "scaled_tau_threshold_max": 1.1707467372799654
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 poetry.toml
+papers/
+.mpl-cache
 .vscode/
 .venv/
 .venv

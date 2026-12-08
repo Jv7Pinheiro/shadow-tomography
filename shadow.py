@@ -1,6 +1,21 @@
 import numpy as np
 from itertools import product
 
+################
+## Parameters ##
+################
+n = 2         # Number of qubits
+d = 2**n      # Space dimension
+m = d**2 - 1  # Number of operators (max is d**2 - 1)
+h = 100000    # Number of times we measure each operator
+N = m * h     # Total measurements
+q = 1/2
+verbose = False
+
+# assert m is on the right range
+if not (1 <= m <= d**2 - 1):
+    raise ValueError("Invalid number of observables")
+
 #########################
 ## One Qubit Operators ##
 #########################
@@ -8,22 +23,9 @@ I = np.array([[1, 0], [0, 1]], dtype=complex)
 X = np.array([[0, 1], [1, 0]], dtype=complex)
 Y = np.array([[0, -1j], [1j, 0]], dtype=complex)
 Z = np.array([[1, 0], [0, -1]], dtype=complex)
+eye = np.eye(2**n)
 
 ops = [I, X, Y, Z]
-
-################
-## Parameters ##
-################
-n = 4     # Number of qubits
-d = 2**n  # Space dimension
-m = d**2 - 1    # Number of operators (max is d**2 - 1)
-h = 10    # Number of times we measure each operator
-N = m * h # Total measurements
-verbose = False
-
-# assert m is on the right range
-if not (1 <= m <= d**2 - 1):
-    raise ValueError("Invalid number of observables")
 
 ##########################
 ## Generate Pauli Basis ##
@@ -46,7 +48,6 @@ assert len(pauli_basis) == d**2 - 1
 #######################
 ## Construct O, Q, T ##
 #######################
-
 # Select m linearly independent observables
 O = pauli_basis[:m]
 
@@ -81,7 +82,7 @@ if verbose: print("All dual-basis conditions verified.")
 seed = 69
 rng = np.random.default_rng(seed) # Create seeded default rng
 
-theta = np.array(rng.uniform(-1, 1, size=len(Q)), dtype=complex)
+theta = (q/np.sqrt(m))*np.array(rng.uniform(-1, 1, size=len(Q)), dtype=complex)
 phi = np.array(rng.uniform(-1, 1, size=len(T)), dtype=complex)
 rho0 = (1/2**n)*np.eye(2**n, 2**n, dtype=complex) # For the time being, rho0 is the identity normalized
 
@@ -102,37 +103,100 @@ if verbose:
 #############
 ## Compute ##
 #############
-# TODO: Clean the following chunk of code
-# TODO: Sometimes github works against you
-eye = np.eye(2**n, 2**n) # Define identity to simplify code below
-dataset = np.zeros([m, 2])
-true_prob = np.zeros([m, 2])
-est_prob = np.zeros([m, 2])
-vhat = np.zeros(m)
-v = np.zeros(m)
-print("v(ρ), v̂(ρ)| true prob | est prob")
+
+# Below what we mean by probabiliy is, when measuring ρ,
+#   prob_up is the probability that all qubits are measured up
+#   prob_down is the probability that all qubits are measured down
+
+# The arrays below holds the true probabilities computed numerically
+v = np.zeros(m)              # True v(ρ)
+true_prob = np.zeros([m, 2]) # True probabilities
+
+dataset = np.zeros([m, 2])  # This is where we store our measurements
+vhat = np.zeros(m)          # Estimated \hat{v}(ρ)
+est_prob = np.zeros([m, 2]) # Estimated probabilities
+
+v_error = np.zeros(m)
+prob_up_error = np.zeros(m)
+prob_down_error = np.zeros(m)
+
 for i in range(m):
+    # Obtain true v_i(ρ)
     v[i] = float(np.real(np.trace(rho @ O[i])))
 
-    proj_p = (1/2)*(eye + O[i])
-    proj_m = (1/2)*(eye - O[i])
+    # intermediate step to obtain probabilities so we can sample them
+    proj_up = (1/2)*(eye + O[i])
+    proj_down = (1/2)*(eye - O[i])
 
-    prob_p = float(np.real(np.trace(proj_p @ rho)))
-    prob_m = float(np.real(np.trace(proj_m @ rho)))
+    prob_up = float(np.real(np.trace(proj_up @ rho)))
+    prob_down = float(np.real(np.trace(proj_down @ rho)))
 
-    true_prob[i] = [prob_p, prob_m]
+    true_prob[i] = [prob_up, prob_down]
 
-    samples = rng.choice([0, 1], size=h, p=true_prob[i])
-
-    count = np.bincount(samples, minlength=2) # [+1#, -1#]
+    # Sample these probabilities h times
+    # Our strategy is to measure each observable equally
+    samples = rng.choice([0, 1], size=h, p=true_prob[i]) # Arrays of 0's and 1's
+    # Counring how many times 0's and 1's were measured
+    count = np.bincount(samples, minlength=2) #count[0] is the number of 0 outcomes (+1 measurements), count[1] is the number of 1 outcomes (-1 measurements)
     dataset[i] = count
-    # print(f"i = {i}, prob_p = {prob_p*100:.2f}, prob_m = {prob_m*100:.2f}, all +1 count = {count[0]}, all -1 count = {count[1]}")
 
-    est_prob_p = dataset[i, 0]/h
-    est_prob_m = dataset[i, 1]/h
+    # Given our samples and our counts of them, 
+    est_prob_up = dataset[i, 0]/h
+    est_prob_down = dataset[i, 1]/h
 
-    est_prob[i] = [est_prob_p, est_prob_m]
+    est_prob[i] = [est_prob_up, est_prob_down]
 
-    vhat[i] = est_prob_p - est_prob_m
+    # Expected value of the measurement from -1 to 1
+    vhat[i] = est_prob_up - est_prob_down
 
-    print(f"{v[i]:.2f}, {vhat[i]:.2f}| {true_prob[i][0]:.2f}, {true_prob[i][1]:.2f}| {est_prob[i][0]:.2f}, {est_prob[i][1]:.2f}")
+    v_error[i] = abs(v[i] - vhat[i])
+    prob_up_error[i] = abs(true_prob[i][0] - est_prob[i][0])
+    prob_down_error[i] = abs(true_prob[i][1] - est_prob[i][1])
+
+headers = [
+    "i",
+    "v(rho)",
+    "vhat(rho)",
+    "|v - vhat|",
+    "true p(+1)",
+    "est p(+1)",
+    "|p(+1) error|",
+    "true p(-1)",
+    "est p(-1)",
+    "|p(-1) error|",
+]
+rows = [
+    [
+        i,
+        v[i],
+        vhat[i],
+        v_error[i],
+        true_prob[i][0],
+        est_prob[i][0],
+        prob_up_error[i],
+        true_prob[i][1],
+        est_prob[i][1],
+        prob_down_error[i],
+    ]
+    for i in range(m)
+]
+
+formatted_rows = [
+    [f"{value:d}" if column == 0 else f"{value:.3f}" for column, value in enumerate(row)]
+    for row in rows
+]
+widths = [
+    max(len(headers[column]), *(len(row[column]) for row in formatted_rows))
+    for column in range(len(headers))
+]
+separator = "+-" + "-+-".join("-" * width for width in widths) + "-+"
+
+print(separator)
+print("| " + " | ".join(header.ljust(widths[column]) for column, header in enumerate(headers)) + " |")
+print(separator)
+for row in formatted_rows:
+    print("| " + " | ".join(value.rjust(widths[column]) for column, value in enumerate(row)) + " |")
+print(separator)
+print(f"Average |v - vhat| error:      {np.mean(v_error):.3g}")
+print(f"Average p(+1) error:           {np.mean(prob_up_error):.3g}")
+print(f"Average p(-1) error:           {np.mean(prob_down_error):.3g}")

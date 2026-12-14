@@ -1,79 +1,239 @@
-{
-  "seed": 5678,
-  "radius": 0.5,
-  "m_values": [
-    3,
-    5,
-    9,
-    17,
-    33,
-    65,
-    129
-  ],
-  "epsilons": [
-    0.05,
-    0.075,
-    0.1
-  ],
-  "taus": [
-    0.25,
-    0.4,
-    0.6,
-    0.8,
-    1.0,
-    1.025,
-    1.05,
-    1.1,
-    1.125,
-    1.15,
-    1.16,
-    1.165,
-    1.17,
-    1.25,
-    1.6,
-    2.0,
-    3.0,
-    4.0
-  ],
-  "repetitions_per_cell": 10000,
-  "measurement_cells": 1134,
-  "independent_measurement_repetitions": 11340000,
-  "estimators_paired_on_identical_data": true,
-  "elapsed_seconds": 25.19479707299979,
-  "analytic_risk_check": {
-    "comparisons": 3402,
-    "maximum_absolute_standardized_error": 3.251496163125968,
-    "maximum_relative_error": 0.02324193183094181
+[
+  {
+    "seed": 5678,
+    "radius": 0.4,
+    "m_values": [
+      3,
+      5,
+      9,
+      17,
+      33,
+      65,
+      129
+    ],
+    "epsilons": [
+      0.05,
+      0.075,
+      0.1
+    ],
+    "taus": [
+      0.25,
+      0.4,
+      0.6,
+      0.8,
+      1.0,
+      1.025,
+      1.05,
+      1.1,
+      1.125,
+      1.15,
+      1.16,
+      1.165,
+      1.17,
+      1.25,
+      1.6,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "repetitions_per_cell": 10000,
+    "measurement_cells": 1512,
+    "independent_measurement_repetitions": 15120000,
+    "estimators_paired_on_identical_data": true,
+    "elapsed_seconds": 34.16740816500169,
+    "analytic_risk_check": {
+      "comparisons": 4536,
+      "maximum_absolute_standardized_error": 3.3689777563118666,
+      "maximum_relative_error": 0.02466521066596683
+    },
+    "threshold_method": "First grid crossing of maximum empirical failure across the tested states; log-N interpolation. CIs are pointwise Wilson intervals, not simultaneous coverage.",
+    "scaling_fits": [
+      {
+        "estimator": "mean",
+        "m_exponent": 1.9772703938934384,
+        "inverse_epsilon_exponent": 2.0022516306536224,
+        "scaled_tau_threshold_min": 1.0489662337820933,
+        "scaled_tau_threshold_max": 1.1476959584893505
+      },
+      {
+        "estimator": "cs_shrinkage",
+        "m_exponent": 1.991100731599282,
+        "inverse_epsilon_exponent": 2.0373964796540616,
+        "scaled_tau_threshold_min": 1.0344802308320056,
+        "scaled_tau_threshold_max": 1.1138051641425997
+      },
+      {
+        "estimator": "rt_shrinkage",
+        "m_exponent": 1.9813902398957544,
+        "inverse_epsilon_exponent": 2.0710139140863704,
+        "scaled_tau_threshold_min": 0.9852338677990636,
+        "scaled_tau_threshold_max": 1.1240535083836396
+      },
+      {
+        "estimator": "projection",
+        "m_exponent": 1.9769595715093062,
+        "inverse_epsilon_exponent": 2.0026588969315564,
+        "scaled_tau_threshold_min": 1.0472277472795029,
+        "scaled_tau_threshold_max": 1.1476959584893505
+      }
+    ]
   },
-  "threshold_method": "First grid crossing of maximum empirical failure across three radii; log-N interpolation. CIs are pointwise Wilson intervals, not simultaneous coverage.",
-  "scaling_fits": [
-    {
-      "estimator": "mean",
-      "m_exponent": 1.9770674868457088,
-      "inverse_epsilon_exponent": 2.0022428035442514,
-      "scaled_tau_threshold_min": 1.0477169744194668,
-      "scaled_tau_threshold_max": 1.1476959584893505
+  {
+    "seed": 5678,
+    "radius": 0.5,
+    "m_values": [
+      3,
+      5,
+      9,
+      17,
+      33,
+      65,
+      129
+    ],
+    "epsilons": [
+      0.05,
+      0.075,
+      0.1
+    ],
+    "taus": [
+      0.25,
+      0.4,
+      0.6,
+      0.8,
+      1.0,
+      1.025,
+      1.05,
+      1.1,
+      1.125,
+      1.15,
+      1.16,
+      1.165,
+      1.17,
+      1.25,
+      1.6,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "repetitions_per_cell": 10000,
+    "measurement_cells": 1512,
+    "independent_measurement_repetitions": 15120000,
+    "estimators_paired_on_identical_data": true,
+    "elapsed_seconds": 33.40432403500017,
+    "analytic_risk_check": {
+      "comparisons": 4536,
+      "maximum_absolute_standardized_error": 3.251496163125968,
+      "maximum_relative_error": 0.02324193183094181
     },
-    {
-      "estimator": "cs_shrinkage",
-      "m_exponent": 1.991057712379391,
-      "inverse_epsilon_exponent": 2.0375207608629933,
-      "scaled_tau_threshold_min": 1.034404657336011,
-      "scaled_tau_threshold_max": 1.1120826123298198
+    "threshold_method": "First grid crossing of maximum empirical failure across the tested states; log-N interpolation. CIs are pointwise Wilson intervals, not simultaneous coverage.",
+    "scaling_fits": [
+      {
+        "estimator": "mean",
+        "m_exponent": 1.9771298832223834,
+        "inverse_epsilon_exponent": 2.0024473819821127,
+        "scaled_tau_threshold_min": 1.048723515827217,
+        "scaled_tau_threshold_max": 1.1476959584893505
+      },
+      {
+        "estimator": "cs_shrinkage",
+        "m_exponent": 1.9909776114249205,
+        "inverse_epsilon_exponent": 2.0378839474123165,
+        "scaled_tau_threshold_min": 1.034404657336011,
+        "scaled_tau_threshold_max": 1.1120826123298198
+      },
+      {
+        "estimator": "rt_shrinkage",
+        "m_exponent": 1.9801564651614807,
+        "inverse_epsilon_exponent": 2.0538323538038012,
+        "scaled_tau_threshold_min": 1.0077499567912833,
+        "scaled_tau_threshold_max": 1.1347787901103732
+      },
+      {
+        "estimator": "projection",
+        "m_exponent": 1.9770516974451249,
+        "inverse_epsilon_exponent": 2.0023057619177163,
+        "scaled_tau_threshold_min": 1.0477169744194668,
+        "scaled_tau_threshold_max": 1.1476959584893505
+      }
+    ]
+  },
+  {
+    "seed": 5678,
+    "radius": 0.8,
+    "m_values": [
+      3,
+      5,
+      9,
+      17,
+      33,
+      65,
+      129
+    ],
+    "epsilons": [
+      0.05,
+      0.075,
+      0.1
+    ],
+    "taus": [
+      0.25,
+      0.4,
+      0.6,
+      0.8,
+      1.0,
+      1.025,
+      1.05,
+      1.1,
+      1.125,
+      1.15,
+      1.16,
+      1.165,
+      1.17,
+      1.25,
+      1.6,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "repetitions_per_cell": 10000,
+    "measurement_cells": 1512,
+    "independent_measurement_repetitions": 15120000,
+    "estimators_paired_on_identical_data": true,
+    "elapsed_seconds": 34.37515898199854,
+    "analytic_risk_check": {
+      "comparisons": 4536,
+      "maximum_absolute_standardized_error": 3.2888405883113885,
+      "maximum_relative_error": 0.024826213339567582
     },
-    {
-      "estimator": "rt_shrinkage",
-      "m_exponent": 1.9798392582390008,
-      "inverse_epsilon_exponent": 2.0543779951298378,
-      "scaled_tau_threshold_min": 1.0070839727192242,
-      "scaled_tau_threshold_max": 1.1347787901103732
-    },
-    {
-      "estimator": "projection",
-      "m_exponent": 1.9770516974451249,
-      "inverse_epsilon_exponent": 2.0023057619177163,
-      "scaled_tau_threshold_min": 1.0477169744194668,
-      "scaled_tau_threshold_max": 1.1476959584893505
-    }
-  ]
-}
+    "threshold_method": "First grid crossing of maximum empirical failure across the tested states; log-N interpolation. CIs are pointwise Wilson intervals, not simultaneous coverage.",
+    "scaling_fits": [
+      {
+        "estimator": "mean",
+        "m_exponent": 1.9770516974451249,
+        "inverse_epsilon_exponent": 2.0023057619177163,
+        "scaled_tau_threshold_min": 1.0477169744194668,
+        "scaled_tau_threshold_max": 1.1476959584893505
+      },
+      {
+        "estimator": "cs_shrinkage",
+        "m_exponent": 1.991090856831693,
+        "inverse_epsilon_exponent": 2.0373803481998545,
+        "scaled_tau_threshold_min": 1.034090683852683,
+        "scaled_tau_threshold_max": 1.1100697866892655
+      },
+      {
+        "estimator": "rt_shrinkage",
+        "m_exponent": 1.9771898591725978,
+        "inverse_epsilon_exponent": 2.0283056679344504,
+        "scaled_tau_threshold_min": 1.0296320427084198,
+        "scaled_tau_threshold_max": 1.1423063832260814
+      },
+      {
+        "estimator": "projection",
+        "m_exponent": 1.9770516974451249,
+        "inverse_epsilon_exponent": 2.0023057619177163,
+        "scaled_tau_threshold_min": 1.0477169744194668,
+        "scaled_tau_threshold_max": 1.1476959584893505
+      }
+    ]
+  }
+]

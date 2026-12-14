@@ -1,9 +1,9 @@
-import os
 import csv
 import json
 import math
+import os
 import time
-import plotting
+
 import numpy as np
 np.set_printoptions(threshold=np.inf, linewidth=200)
 
@@ -15,24 +15,28 @@ OBSERVABLE_COUNTS = (3, 5, 9, 17, 33, 65, 129)
 PRECISIONS = [0.05, 0.075, 0.10]      # Different error tolerances ε
 # TAUS = (0.25, 0.4, 0.6, 0.8, 1.0, 1.1, 1.17, 1.25, 1.6, 2.0, 3.0, 4.0) # Different constants on N = Θ(m^2/ε^2)
 TAUS = (0.25, 0.4, 0.6, 0.8, 1.0, 1.025, 1.05, 1.1, 1.125, 1.15, 1.16, 1.165, 1.17, 1.25, 1.6, 2.0, 3.0, 4.0) # Different constants on N = Θ(m^2/ε^2)
-STATES = ["center", "hypercube", "boundary"] # Different types of states ρ, they are all the maximally mixed state I/d, what changes in each is the θ 
+STATES = ["center", "hypercube", "boundary", "axis"] # Different types of states ρ, they are all the maximally mixed state I/d, what changes in each is the θ 
 # Recall that we define ρ = ρ0 + 1/d Σi \θi Qi. Then:
 # - center: Corresponds to \θi = 0 for all i
 # - hypercube: States with coordianates of equal magnitude, chosen to correspond to the hypercube construction in the theoretical lower bound
 # - boundary: States lying on the boundary of the allowed parameter ball
-# Specifically, we define θi = (q/\sqrt{m}) * si with si \in {+1, -1} being an alternating sign pattern, and q is:
+# - axis: States that also lie on the boundary of the allowed parameter ball, but with all of the perturbation placed on a single observable
+# Specifically, for center, hypercube, and boundary we define θi = (q/\sqrt{m}) * si with si \in {+1, -1} being an alternating sign pattern, and q is:
 # - center: 0 (no perturbation)
 # - hypercube: 4\epsilon
-# - boundary: 0.5
+# - boundary: radius (one of the values in RADII below)
+# For axis we instead define θ = (q, 0, ..., 0) with q = radius
+# It does not matter which observable gets the q. All of our estimators treat every observable in the same way, so (q, 0, ..., 0) and (0, ..., 0, q) give the same error distribution
+# So boundary and axis have the same norm, they are the two extreme ways of distributing that norm: evenly over all observables, or all of it on one observable
 # Notice something important:
 # ||θ||_2 = \sqrt{ \sum_{i=1}^m \frac{q^2}{m} si^2 } = \sqrt{\frac{q}{m} m} = q
-# So q is exactly the Euclidean distance from the center of the parameter ball
+# So q is exactly the Euclidean distance from the center of the parameter ball (for axis we also have ||θ||_2 = q)
 
 # Can introducing bias reduce the number of copies needed to estimate theta with accuracy ε?
 ESTIMATORS = ("mean", "cs_shrinkage", "rt_shrinkage", "projection")
 LABELS = {"mean": "Sample mean",                     # Idea: Estimate every coordinate using its observed frequencies, Biased: No
           "cs_shrinkage": "Constant-risk Shrinkage", # Idea: Multiply the sample mean by a number smaller than one that only depends on the number of measurements, Biased: Yes
-          "rt_shrinkage": "Radius-tuned Shrinkage",  # Idea: Multiply the sample mean by a number smaller than one that is chosen using RADIUS, Biased: Yes
+          "rt_shrinkage": "Radius-tuned Shrinkage",  # Idea: Multiply the sample mean by a number smaller than one that is chosen using the radius, Biased: Yes
           "projection": "Projection"                 # Idea: Project the sample mean onto the allowed parameter ball, Biased: Generally yes
           }
 COLORS = {"mean": "#245b99", 
@@ -52,7 +56,11 @@ MARKERS = {"mean": "o",
            "rt_shrinkage": "s", 
            "projection": "^"
            }
-RADIUS = 0.5 # This is our r. It establishes the parameter constraint ||θ||_2 \leq RADIUS
+RADII = (0.4, 0.5, 0.8) # These are our r. Each radius establishes the parameter constraint ||θ||_2 \leq radius, and each radius gets its own full sweep
+# These particular radii have been chosen for three reasons:
+# - 0.5 is the radius of all of our previous experiments, so we can compare against them
+# - 0.4 is the smallest radius we can use, because the hypercube state has ||θ||_2 = 4ε and it must stay inside the ball for our largest ε = 0.10
+# - 0.8 is twice 0.4, so (ε = 0.05, r = 0.4) and (ε = 0.10, r = 0.8) have the same ratio ε/r. If the gain from bias only depends on ε/r, these two must agree
 
 # This construction is known as a Jordan–Wigner-style construction of generators of a Clifford algebra
 def anticommuting_strings(n):
@@ -167,7 +175,7 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def run_sweep(repetitions, seed):
+def run_sweep(repetitions, seed, radius):
     rows = []
     N_values = np.zeros([len(OBSERVABLE_COUNTS), len(PRECISIONS), len(TAUS), 2])
     for obs_index, m in enumerate(OBSERVABLE_COUNTS):
@@ -177,14 +185,20 @@ def run_sweep(repetitions, seed):
                 q = 0.0 # state == center
                 if state == "hypercube":
                     q = 4 * epsilon
-                elif state == "boundary":
-                    q = RADIUS
+                elif state == "boundary" or state == "axis":
+                    q = radius
                 sign_array = np.where(np.arange(m) % 2, -1, 1)
                 theta = q * sign_array / math.sqrt(m)
+                if state == "axis":
+                    # For axis, all of the perturbation goes to the first observable and the other observables get zero
+                    theta = np.zeros(m)
+                    theta[0] = q
 
                 # Loop over different number of "measurements" N via tau since N = tau*(m^2/ε^2)
                 for tau_index, tau in enumerate(TAUS):
                     # Generate an rng seed for this test specifications
+                    # Notice that radius is not part of the seed, so the sweeps of different radii reuse the same random numbers
+                    # In particular, center and hypercube do not depend on the radius, so their measurements are exactly the same for every radius
                     rng = np.random.default_rng(np.random.SeedSequence([seed, m, precision_index, state_index, tau_index]))
 
                     # Obtain N
@@ -213,31 +227,31 @@ def run_sweep(repetitions, seed):
                     baseline_risk = (m ** 2 - m * q ** 2) / N
 
                     # This is for the radius-tuned shrinkage estimator
-                    # Our mean does not take advantage of the fact that ||θ||_2 \leq RADIUS
+                    # Our mean does not take advantage of the fact that ||θ||_2 \leq radius
                     # So we shrink our estimate towards the zero vector
                     # For example:
                     # If shrinkage = 1, don't shrink at all
                     # If shrinkage = 0.9, reduce each coordinate by 10%
                     # If shirnkage = 0.5, reduce each coordinate by half
                     # If shrinkage is very close to zero, we pull the estimate strongly towards the origin
-                    rt_shrinkage = N*RADIUS**2 / (N*RADIUS**2 + m**2)
-                    # This is an estimate of the actual shrink parameter. The true parameter would be N*RADIUS**2 / (N*RADIUS**2 + m**2 - mq**2)
+                    rt_shrinkage = N*radius**2 / (N*radius**2 + m**2)
+                    # This is an estimate of the actual shrink parameter. The true parameter would be N*radius**2 / (N*radius**2 + m**2 - mq**2)
                     # We, however, would not know q in the real world scenario, so we ignore it in the computation
 
                     # This is for the constant-risk shrinkage estimator
                     # Just like the radius-tuned shrinkage estimator above, we multiply the sample mean by a number smaller than one
-                    # The difference is how that number is chosen. Here it only depends on the number of measurements per observable, it does not use RADIUS at all
+                    # The difference is how that number is chosen. Here it only depends on the number of measurements per observable, it does not use radius at all
                     # It is called constant-risk because with this choice the part of the variance that depends on q and the squared bias cancel each other exactly
                     # So its mean squared error is m / (sqrt(N_per_observable) + 1)^2 for every theta, no matter what q is
                     cs_shrinkage = math.sqrt(N_per_observable) / (math.sqrt(N_per_observable) + 1)
 
                     # This is for the projection estimator
                     # The idea is similar to the shrinkage estimator, but now instead of shrinking everything towards the zero vector
-                    # We only shrink thetas towards the zero vector if ||θ_est||_2 > RADIUS
-                    # How much we srhink by (if that is the case) os RADIUS/||θ_est||_2
+                    # We only shrink thetas towards the zero vector if ||θ_est||_2 > radius
+                    # How much we srhink by (if that is the case) os radius/||θ_est||_2
                     # So the idea behing projection estimation is to project the sampled mean onto the parameter ball
                     norms = np.linalg.norm(mean, axis=1) 
-                    scales = np.minimum(1.0, RADIUS / np.maximum(norms, np.finfo(float).tiny)) # we just have np.maximum(norms, np.finfo(float).tiny) in case norms is 0 so we don't divide by 0
+                    scales = np.minimum(1.0, radius / np.maximum(norms, np.finfo(float).tiny)) # we just have np.maximum(norms, np.finfo(float).tiny) in case norms is 0 so we don't divide by 0
                     # print(f"[DEBUG] norms = \n{norms}")
                     # print(f"[DEBUG] scales = \n{scales}")
                     
@@ -273,7 +287,7 @@ def run_sweep(repetitions, seed):
                             assert np.all(empirical_mse <= baseline_errors + 1e-12)
 
                         rows.append({
-                            "m": m, "qubits": (m - 1) // 2, "epsilon": epsilon,
+                            "radius": radius, "m": m, "qubits": (m - 1) // 2, "epsilon": epsilon,
                             "state": state, "q": q, "tau_requested": tau, "tau_actual": N * epsilon ** 2 / m ** 2,
                             "N_per_observable": N_per_observable, "N_total": N, 
                             "repetitions": repetitions, "estimator": estimator, 
@@ -284,12 +298,12 @@ def run_sweep(repetitions, seed):
                             "analytic_mse": analytic_mse,
                             "paired_mse_difference": float(np.mean(empirical_mse - baseline_errors)),
                             "paired_mse_difference_se": float(np.std(empirical_mse - baseline_errors, ddof=1) / math.sqrt(repetitions)),
-                            "projection_fraction": float(np.mean(norms > RADIUS)) if estimator == "projection" else math.nan,
+                            "projection_fraction": float(np.mean(norms > radius)) if estimator == "projection" else math.nan,
                             "shrinkage_factor": shrinkage_factor,
                             "blah": 0.0
                         })
         table = [
-            f"Completed m={m}",
+            f"Completed m={m}, radius={radius:g}",
             "Each cell: (N_per_observable, N_total)",
         ]
         headers = ["tau", *(f"epsilon={epsilon:g}" for epsilon in PRECISIONS)]
@@ -316,7 +330,7 @@ def run_sweep(repetitions, seed):
     return rows
 
 
-def estimate_thresholds(rows):
+def estimate_thresholds(rows, radius):
     thresholds = []
     for m in OBSERVABLE_COUNTS:
         for epsilon in PRECISIONS:
@@ -335,7 +349,7 @@ def estimate_thresholds(rows):
                 crossing = math.exp(math.log(previous[0]) + fraction * math.log(current[0] / previous[0]))
                 confidence_index = next((index for index, cell in enumerate(curve) if cell[3] <= 1 / 3), None)
                 thresholds.append({
-                    "m": m, "epsilon": epsilon, "estimator": estimator,
+                    "radius": radius, "m": m, "epsilon": epsilon, "estimator": estimator,
                     "N_interpolated": crossing,
                     # Interpolated estimate of the critical total number of copies N*
                     # at which the worst observed failure probability reaches 1/3.
@@ -353,7 +367,7 @@ def estimate_thresholds(rows):
     return thresholds
 
 
-def estimate_state_thresholds(rows):
+def estimate_state_thresholds(rows, radius):
     """
     Estimate N_{2/3} separately for each state type.
 
@@ -419,6 +433,7 @@ def estimate_state_thresholds(rows):
                         )
 
                     state_thresholds.append({
+                        "radius": radius,
                         "state": state,
                         "m": m,
                         "epsilon": epsilon,
@@ -432,7 +447,7 @@ def estimate_state_thresholds(rows):
     return state_thresholds
 
 
-def summarize(rows, thresholds, elapsed, repetitions, seed):
+def summarize(rows, thresholds, elapsed, repetitions, seed, radius):
     analytic_rows = [row for row in rows if math.isfinite(row["analytic_mse"])]
     z_scores = [(row["mse"] - row["analytic_mse"]) / row["mse_se"] for row in analytic_rows]
     relative_errors = [abs(row["mse"] / row["analytic_mse"] - 1) for row in analytic_rows]
@@ -443,14 +458,14 @@ def summarize(rows, thresholds, elapsed, repetitions, seed):
         coefficients = np.linalg.lstsq(design, np.log([row["N_interpolated"] for row in selected]), rcond=None)[0]
         fits.append({"estimator": estimator, "m_exponent": float(coefficients[1]), "inverse_epsilon_exponent": float(coefficients[2]), "scaled_tau_threshold_min": min(row["tau_interpolated"] for row in selected), "scaled_tau_threshold_max": max(row["tau_interpolated"] for row in selected)})
     return {
-        "seed": seed, "radius": RADIUS,
+        "seed": seed, "radius": radius,
         "m_values": OBSERVABLE_COUNTS, "epsilons": PRECISIONS, "taus": TAUS,
         "repetitions_per_cell": repetitions, "measurement_cells": len(rows) // len(ESTIMATORS),
         "independent_measurement_repetitions": repetitions * len(rows) // len(ESTIMATORS),
         "estimators_paired_on_identical_data": True,
         "elapsed_seconds": elapsed,
         "analytic_risk_check": {"comparisons": len(z_scores), "maximum_absolute_standardized_error": max(abs(z) for z in z_scores), "maximum_relative_error": max(relative_errors)},
-        "threshold_method": "First grid crossing of maximum empirical failure across three radii; log-N interpolation. CIs are pointwise Wilson intervals, not simultaneous coverage.",
+        "threshold_method": "First grid crossing of maximum empirical failure across the tested states; log-N interpolation. CIs are pointwise Wilson intervals, not simultaneous coverage.",
         "scaling_fits": fits,
     }
 
@@ -463,30 +478,55 @@ def main():
     seed = 5678
     
     # verify_measurement_model() # No need to run this every time
-    
 
-    start_time = time.perf_counter()
-    rows = run_sweep(repetitions, seed)
-    thresholds = estimate_thresholds(rows)
-    state_thresholds = estimate_state_thresholds(rows)
-    end_time = time.perf_counter()
+    # The hypercube state has ||θ||_2 = 4ε, so it only lies inside the parameter ball if 4ε <= radius
+    # Also, rho is only a valid density matrix if ||θ||_2 <= 1, so every radius has to be smaller than 1
+    assert 4 * max(PRECISIONS) <= min(RADII) + 1e-12 and max(RADII) < 1
 
-    write_csv(f"{output_dir}/results.csv", rows)
-    write_csv(f"{output_dir}/thresholds.csv", thresholds)
-    
-    summary = summarize(rows, thresholds, end_time - start_time, repetitions, seed)
+    # Every radius gets its own full sweep
+    # We keep the results of all the radii in the same lists, every row remembers which radius it belongs to
+    all_rows = []
+    all_thresholds = []
+    all_state_thresholds = []
+    summaries = []
+    for radius in RADII:
+        start_time = time.perf_counter()
+        rows = run_sweep(repetitions, seed, radius)
+        thresholds = estimate_thresholds(rows, radius)
+        state_thresholds = estimate_state_thresholds(rows, radius)
+        end_time = time.perf_counter()
+
+        summaries.append(summarize(rows, thresholds, end_time - start_time, repetitions, seed, radius))
+        all_rows.extend(rows)
+        all_thresholds.extend(thresholds)
+        all_state_thresholds.extend(state_thresholds)
+
+    write_csv(f"{output_dir}/results.csv", all_rows)
+    write_csv(f"{output_dir}/thresholds.csv", all_thresholds)
     
     with open(os.path.join(output_dir, "summary.json"), "w") as stream:
-        stream.write(json.dumps(summary, indent=2) + "\n")
-    print(json.dumps(summary, indent=2), flush=True)
+        stream.write(json.dumps(summaries, indent=2) + "\n")
+    print(json.dumps(summaries, indent=2), flush=True)
 
     # Everything above this point computes the experiment, everything below only draws figures from its results
     # We import plotting.py here instead of at the top of this file because plotting.py itself imports the experiment settings (PRECISIONS, STATES, ESTIMATORS, ...) from this file
     # If the two files imported each other at the top, Python would be in the middle of loading one of them when the other one asks for it
-    plotting.make_mse_figures(rows, output_dir)
-    plotting.make_failure_rate_figure(rows, output_dir)
-    plotting.make_empirical_threshold_figure(thresholds, state_thresholds, output_dir)
-    plotting.make_tau_threshold_figure(thresholds, state_thresholds, output_dir)
+    import plotting
+
+    for radius in RADII:
+        # Select the results that belong to this radius
+        rows = [row for row in all_rows if row["radius"] == radius]
+        thresholds = [row for row in all_thresholds if row["radius"] == radius]
+        state_thresholds = [row for row in all_state_thresholds if row["radius"] == radius]
+
+        plotting.make_mse_figures(rows, radius, output_dir)
+        plotting.make_failure_rate_figure(rows, radius, output_dir)
+        plotting.make_empirical_threshold_figure(thresholds, state_thresholds, radius, output_dir)
+        plotting.make_tau_threshold_figure(thresholds, state_thresholds, radius, output_dir)
+        plotting.make_worst_case_mse_figure(rows, radius, output_dir)
+
+    # This figure compares the radii against each other, so it needs the thresholds of all the radii at once
+    plotting.make_gain_figure(all_thresholds, output_dir)
 
 
 if __name__ == "__main__":

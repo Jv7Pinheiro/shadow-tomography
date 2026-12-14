@@ -1,35 +1,26 @@
+import os
 import csv
 import json
 import math
-import os
 import time
-
-
-os.environ.setdefault("MPLCONFIGDIR", os.path.join(os.path.dirname(__file__), ".mpl-cache"))
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
-from matplotlib.ticker import FuncFormatter
-
-from pathlib import Path
+import plotting
 import numpy as np
 np.set_printoptions(threshold=np.inf, linewidth=200)
 
-OBSERVABLE_COUNTS = (3, 5, 9, 17, 33, 65)
+OBSERVABLE_COUNTS = (3, 5, 9, 17, 33, 65, 129)
 # Different number of m
-# These particular m's have been chosen for m = 2n+1 for n number of qubits (1,2,4,8,16)
+# These particular m's have been chosen for m = 2n+1 for n number of qubits (1,2,4,8,16,32,64)
 # The value 2n + 1 is not arbitrary, it is the maximum group size for the anticommuting group for n qubits
 
-PRECISIONS = (0.05, 0.075, 0.10)      # Different error tolerances ε
-TAUS = (0.25, 0.4, 0.6, 0.8, 1.0, 1.25, 1.6, 2.0, 3.0, 4.0) # Different constants on N = Θ(m^2/ε^2)
-STATES = ("center", "hypercube", "boundary") # Different types of states ρ, they are all the maximally mixed state I/d, what changes in each is the θ
+PRECISIONS = [0.05, 0.075, 0.10]      # Different error tolerances ε
+# TAUS = (0.25, 0.4, 0.6, 0.8, 1.0, 1.1, 1.17, 1.25, 1.6, 2.0, 3.0, 4.0) # Different constants on N = Θ(m^2/ε^2)
+TAUS = (0.25, 0.4, 0.6, 0.8, 1.0, 1.025, 1.05, 1.1, 1.125, 1.15, 1.16, 1.165, 1.17, 1.25, 1.6, 2.0, 3.0, 4.0) # Different constants on N = Θ(m^2/ε^2)
+STATES = ["center", "hypercube", "boundary"] # Different types of states ρ, they are all the maximally mixed state I/d, what changes in each is the θ 
 # Recall that we define ρ = ρ0 + 1/d Σi \θi Qi. Then:
 # - center: Corresponds to \θi = 0 for all i
 # - hypercube: States with coordianates of equal magnitude, chosen to correspond to the hypercube construction in the theoretical lower bound
 # - boundary: States lying on the boundary of the allowed parameter ball
-# Specifically, we define θi = (q/\sqrt{m}) * si with si \in {+1, -1} being a fied alternating sign pattern, and q is:
+# Specifically, we define θi = (q/\sqrt{m}) * si with si \in {+1, -1} being an alternating sign pattern, and q is:
 # - center: 0 (no perturbation)
 # - hypercube: 4\epsilon
 # - boundary: 0.5
@@ -38,15 +29,29 @@ STATES = ("center", "hypercube", "boundary") # Different types of states ρ, the
 # So q is exactly the Euclidean distance from the center of the parameter ball
 
 # Can introducing bias reduce the number of copies needed to estimate theta with accuracy ε?
-ESTIMATORS = ("mean", "shrinkage", "projection")
-LABELS = {"mean": "Sample mean",     # Idea: Estimate every coordinate using its observed frequencies, Biased: No
-          "shrinkage": "Shrinkage",  # Idea: Multiply the sample mean by a number smaller than one, Biased: Yes
-          "projection": "Projection" # Idea: Project the sample mean onto the allowed parameter ball, Biased: Generally yes
+ESTIMATORS = ("mean", "cs_shrinkage", "rt_shrinkage", "projection")
+LABELS = {"mean": "Sample mean",                     # Idea: Estimate every coordinate using its observed frequencies, Biased: No
+          "cs_shrinkage": "Constant-risk Shrinkage", # Idea: Multiply the sample mean by a number smaller than one that only depends on the number of measurements, Biased: Yes
+          "rt_shrinkage": "Radius-tuned Shrinkage",  # Idea: Multiply the sample mean by a number smaller than one that is chosen using RADIUS, Biased: Yes
+          "projection": "Projection"                 # Idea: Project the sample mean onto the allowed parameter ball, Biased: Generally yes
           }
 COLORS = {"mean": "#245b99", 
-          "shrinkage": "#bd5532", 
+          "cs_shrinkage": "#9a6fb0", 
+          "rt_shrinkage": "#bd5532", 
           "projection": "#328060"
           }
+# The two dictionaries below are only used for plotting, just like COLORS
+# Every estimator gets its own line style and its own marker, so the curves can still be told apart when two colors look alike
+LINE_STYLES = {"mean": "-", 
+               "cs_shrinkage": "-.", 
+               "rt_shrinkage": "--", 
+               "projection": ":"
+               }
+MARKERS = {"mean": "o", 
+           "cs_shrinkage": "D", 
+           "rt_shrinkage": "s", 
+           "projection": "^"
+           }
 RADIUS = 0.5 # This is our r. It establishes the parameter constraint ||θ||_2 \leq RADIUS
 
 # This construction is known as a Jordan–Wigner-style construction of generators of a Clifford algebra
@@ -207,7 +212,7 @@ def run_sweep(repetitions, seed):
                     # print(f"[DEBUG] baseline_errors = {baseline_errors}")
                     baseline_risk = (m ** 2 - m * q ** 2) / N
 
-                    # This is for the shrinkage estimator
+                    # This is for the radius-tuned shrinkage estimator
                     # Our mean does not take advantage of the fact that ||θ||_2 \leq RADIUS
                     # So we shrink our estimate towards the zero vector
                     # For example:
@@ -215,9 +220,16 @@ def run_sweep(repetitions, seed):
                     # If shrinkage = 0.9, reduce each coordinate by 10%
                     # If shirnkage = 0.5, reduce each coordinate by half
                     # If shrinkage is very close to zero, we pull the estimate strongly towards the origin
-                    shrinkage = N*RADIUS**2 / (N*RADIUS**2 + m**2)
+                    rt_shrinkage = N*RADIUS**2 / (N*RADIUS**2 + m**2)
                     # This is an estimate of the actual shrink parameter. The true parameter would be N*RADIUS**2 / (N*RADIUS**2 + m**2 - mq**2)
                     # We, however, would not know q in the real world scenario, so we ignore it in the computation
+
+                    # This is for the constant-risk shrinkage estimator
+                    # Just like the radius-tuned shrinkage estimator above, we multiply the sample mean by a number smaller than one
+                    # The difference is how that number is chosen. Here it only depends on the number of measurements per observable, it does not use RADIUS at all
+                    # It is called constant-risk because with this choice the part of the variance that depends on q and the squared bias cancel each other exactly
+                    # So its mean squared error is m / (sqrt(N_per_observable) + 1)^2 for every theta, no matter what q is
+                    cs_shrinkage = math.sqrt(N_per_observable) / (math.sqrt(N_per_observable) + 1)
 
                     # This is for the projection estimator
                     # The idea is similar to the shrinkage estimator, but now instead of shrinking everything towards the zero vector
@@ -231,7 +243,8 @@ def run_sweep(repetitions, seed):
                     
                     estimates = {
                         "mean": mean,
-                        "shrinkage": shrinkage * mean,
+                        "cs_shrinkage": cs_shrinkage * mean,
+                        "rt_shrinkage": rt_shrinkage * mean,
                         "projection": mean * scales[:, None] # The [:, None] part reshapes the one-dimensional array of scales into a column, so NumPy can multiply each row by its own scale.
                         }
 
@@ -246,10 +259,15 @@ def run_sweep(repetitions, seed):
                         lower, upper = wilson_interval(failures, repetitions)
                         
                         analytic_mse = 0.0
+                        shrinkage_factor = math.nan # Only the two shrinkage estimators have a shrinkage factor, for the others it stays nan
                         if estimator == "mean":
                             analytic_mse = baseline_risk
-                        elif estimator == "shrinkage":
-                            analytic_mse = shrinkage ** 2 * baseline_risk + (1 - shrinkage) ** 2 * q ** 2
+                        elif estimator == "cs_shrinkage":
+                            shrinkage_factor = cs_shrinkage
+                            analytic_mse = cs_shrinkage ** 2 * baseline_risk + (1 - cs_shrinkage) ** 2 * q ** 2 # This simplifies to m / (sqrt(N_per_observable) + 1)^2
+                        elif estimator == "rt_shrinkage":
+                            shrinkage_factor = rt_shrinkage
+                            analytic_mse = rt_shrinkage ** 2 * baseline_risk + (1 - rt_shrinkage) ** 2 * q ** 2
                         else:
                             analytic_mse = math.nan
                             assert np.all(empirical_mse <= baseline_errors + 1e-12)
@@ -267,7 +285,7 @@ def run_sweep(repetitions, seed):
                             "paired_mse_difference": float(np.mean(empirical_mse - baseline_errors)),
                             "paired_mse_difference_se": float(np.std(empirical_mse - baseline_errors, ddof=1) / math.sqrt(repetitions)),
                             "projection_fraction": float(np.mean(norms > RADIUS)) if estimator == "projection" else math.nan,
-                            "shrinkage_factor": shrinkage if estimator == "shrinkage" else math.nan,
+                            "shrinkage_factor": shrinkage_factor,
                             "blah": 0.0
                         })
         table = [
@@ -344,9 +362,7 @@ def estimate_state_thresholds(rows):
     """
     state_thresholds = []
 
-    states = ("center", "hypercube", "boundary")
-
-    for state in states:
+    for state in STATES:
         for m in OBSERVABLE_COUNTS:
             for epsilon in PRECISIONS:
                 for estimator in ESTIMATORS:
@@ -416,587 +432,6 @@ def estimate_state_thresholds(rows):
     return state_thresholds
 
 
-def _format_decimal_tick(value, _position):
-    return f"{value:.12f}".rstrip("0").rstrip(".")
-
-
-def _plot_threshold_figures(thresholds, state_thresholds, output_dir,
-                            normalized=False):
-
-    from matplotlib.lines import Line2D
-
-    states = ("center", "hypercube", "boundary")
-    estimators = ("mean", "shrinkage", "projection")
-
-    estimator_markers = {
-        "mean": "o",
-        "shrinkage": "s",
-        "projection": "^",
-    }
-
-    estimator_labels = {
-        "mean": "Sample mean",
-        "shrinkage": "Shrinkage",
-        "projection": "Projection",
-    }
-
-    line_styles = {
-        "mean": "-",
-        "shrinkage": "--",
-        "projection": ":",
-    }
-
-    # Select the vertical-axis quantity.
-    if normalized:
-        value_function = lambda row: (
-            row["N_interpolated"] * row["epsilon"] ** 2 / row["m"] ** 2
-        )
-        ylabel = r"Estimated critical $\tau_{2/3}$"
-        title = r"Normalized threshold $\tau_{2/3}$"
-        filename = "threshold_tau"
-    else:
-        value_function = lambda row: (
-            row["N_interpolated"] * row["epsilon"] ** 2
-        )
-        ylabel = r"Empirical threshold $N_{2/3}\varepsilon^2$"
-        title = r"Empirical threshold $N_{2/3}\varepsilon^2$"
-        filename = "threshold_N_epsilon2"
-
-    # Shared legend for the estimators.
-    handles = [
-        Line2D(
-            [0], [0],
-            color=COLORS[estimator],
-            linestyle=line_styles[estimator],
-            marker=estimator_markers[estimator],
-            linewidth=1.3,
-            markersize=5,
-            label=estimator_labels[estimator],
-        )
-        for estimator in estimators
-    ]
-
-    # ---------------------------------------------------------
-    # Figure 1: Separate thresholds for each state (3x3 grid).
-    # Rows = state types; columns = epsilon values.
-    # ---------------------------------------------------------
-
-    figure, axes = plt.subplots(
-        3, 3,
-        figsize=(13, 11),
-        sharex=True,
-        layout="constrained",
-    )
-
-    for i, state in enumerate(states):
-        for j, epsilon in enumerate(PRECISIONS):
-            ax = axes[i, j]
-
-            for estimator in estimators:
-                cells = [
-                    row for row in state_thresholds
-                    if row["state"] == state
-                    and row["epsilon"] == epsilon
-                    and row["estimator"] == estimator
-                    and math.isfinite(row["N_interpolated"])
-                ]
-
-                cells = sorted(cells, key=lambda row: row["m"])
-
-                x = np.array([row["m"] for row in cells])
-                y = np.array([value_function(row) for row in cells])
-
-                ax.plot(
-                    x,
-                    y,
-                    color=COLORS[estimator],
-                    linestyle=line_styles[estimator],
-                    marker=estimator_markers[estimator],
-                    markersize=4,
-                    linewidth=1.2,
-                    label=estimator_labels[estimator],
-                )
-
-            # Theoretical m^2 reference, only for the raw threshold.
-            if not normalized:
-                sizes = np.array(OBSERVABLE_COUNTS)
-                ax.plot(
-                    sizes,
-                    sizes ** 2,
-                    color="0.3",
-                    linestyle="--",
-                    linewidth=1,
-                )
-
-            ax.set(
-                xscale="log",
-                title=f"{state.capitalize()}, " + rf"$\varepsilon={epsilon:g}$",
-            )
-            ax.xaxis.set_major_formatter(FuncFormatter(_format_decimal_tick))
-            ax.xaxis.set_minor_formatter(FuncFormatter(_format_decimal_tick))
-
-            if normalized:
-                ax.set_yscale("log")
-                ax.yaxis.set_major_formatter(FuncFormatter(_format_decimal_tick))
-                ax.yaxis.set_minor_formatter(FuncFormatter(_format_decimal_tick))
-
-            ax.grid(alpha=0.2)
-
-            if i == 2:
-                ax.set_xlabel(r"Observables $m$")
-
-            if j == 0:
-                ax.set_ylabel(ylabel)
-
-    if not normalized:
-        handles.append(
-            Line2D(
-                [0], [0],
-                color="0.3",
-                linestyle="--",
-                label=r"$m^2$ reference",
-            )
-        )
-
-    figure.legend(
-        handles=handles,
-        loc="outside upper center",
-        bbox_to_anchor=(0.5, 1.035),
-        ncol=len(handles),
-    )
-
-    figure.suptitle(f"{title} — separated by state type", y=1.065)
-
-    figure.savefig(
-        f"{output_dir}/{filename}_split_states.png",
-        dpi=210,
-        bbox_inches="tight",
-    )
-
-    plt.close(figure)
-
-    # ---------------------------------------------------------
-    # Figure 2: Worst of the three states (3x1 grid).
-    # One panel per epsilon.
-    # ---------------------------------------------------------
-
-    figure, axes = plt.subplots(
-        1, 3,
-        figsize=(14, 4.8),
-        sharex=True,
-        layout="constrained",
-    )
-
-    for j, epsilon in enumerate(PRECISIONS):
-        ax = axes[j]
-
-        for estimator in estimators:
-            cells = [
-                row for row in thresholds
-                if row["epsilon"] == epsilon
-                and row["estimator"] == estimator
-                and math.isfinite(row["N_interpolated"])
-            ]
-
-            cells = sorted(cells, key=lambda row: row["m"])
-
-            x = np.array([row["m"] for row in cells])
-            y = np.array([value_function(row) for row in cells])
-
-            ax.plot(
-                x,
-                y,
-                color=COLORS[estimator],
-                linestyle=line_styles[estimator],
-                marker=estimator_markers[estimator],
-                markersize=4,
-                linewidth=1.2,
-                label=estimator_labels[estimator],
-            )
-
-        if not normalized:
-            sizes = np.array(OBSERVABLE_COUNTS)
-            ax.plot(
-                sizes,
-                sizes ** 2,
-                color="0.3",
-                linestyle="--",
-                linewidth=1,
-            )
-
-        ax.set(
-            xscale="log",
-            title=rf"$\varepsilon={epsilon:g}$",
-            xlabel=r"Observables $m$",
-        )
-        ax.xaxis.set_major_formatter(FuncFormatter(_format_decimal_tick))
-        ax.xaxis.set_minor_formatter(FuncFormatter(_format_decimal_tick))
-
-        if normalized:
-            ax.set_yscale("log")
-            ax.yaxis.set_major_formatter(FuncFormatter(_format_decimal_tick))
-            ax.yaxis.set_minor_formatter(FuncFormatter(_format_decimal_tick))
-
-        ax.grid(alpha=0.2)
-
-    axes[0].set_ylabel(ylabel)
-
-    figure.legend(
-        handles=handles,
-        loc="outside upper center",
-        bbox_to_anchor=(0.5, 1.075),
-        ncol=len(handles),
-    )
-
-    figure.suptitle(f"{title} — worst of center, hypercube, and boundary states", y=1.125)
-
-    figure.savefig(
-        f"{output_dir}/{filename}_three_radii.png",
-        dpi=210,
-        bbox_inches="tight",
-    )
-
-    plt.close(figure)
-
-
-def make_mse_figures(rows, output_dir):
-    """
-    Generate one analytical-vs-empirical MSE figure for each state type.
-
-    Each figure contains a 3x2 grid:
-        - Rows: epsilon values
-        - Columns: mean and shrinkage estimators
-
-    The x-axis is the analytical MSE, and the y-axis is the
-    empirical MSE. The dashed diagonal represents perfect agreement.
-    """
-
-    states = ("center", "hypercube", "boundary")
-    estimators = ("mean", "shrinkage")
-    estimator_labels = {
-        "mean": "Sample mean",
-        "shrinkage": "Shrinkage",
-    }
-
-    # Assign a consistent color to each value of m.
-    palette = plt.get_cmap("viridis")(
-        np.linspace(0.1, 0.85, len(OBSERVABLE_COUNTS))
-    )
-    colors = dict(zip(OBSERVABLE_COUNTS, palette))
-
-    for state in states:
-        # Select all data belonging to this state and the two estimators.
-        state_rows = [
-            row for row in rows
-            if row["state"] == state
-            and row["estimator"] in estimators
-            and math.isfinite(row["analytic_mse"])
-        ]
-
-        # Use common axis limits across all six panels in this figure.
-        all_mse = [
-            value
-            for row in state_rows
-            for value in (row["analytic_mse"], row["mse"])
-        ]
-        axis_max = max(all_mse) * 1.05
-
-        figure, axes = plt.subplots(
-            3, 2,
-            figsize=(10, 12),
-            sharex=True,
-            sharey=True,
-            layout="constrained",
-        )
-
-        for i, epsilon in enumerate(PRECISIONS):
-            for j, estimator in enumerate(estimators):
-                ax = axes[i, j]
-
-                cells = [
-                    row for row in state_rows
-                    if row["epsilon"] == epsilon
-                    and row["estimator"] == estimator
-                ]
-
-                for m in OBSERVABLE_COUNTS:
-                    m_cells = [row for row in cells if row["m"] == m]
-
-                    analytical = np.array([
-                        row["analytic_mse"] for row in m_cells
-                    ])
-                    empirical = np.array([
-                        row["mse"] for row in m_cells
-                    ])
-
-                    ax.scatter(
-                        analytical,
-                        empirical,
-                        color=colors[m],
-                        marker="o",
-                        s=25,
-                        alpha=0.8,
-                    )
-
-                # Perfect agreement between analytical and empirical MSE.
-                ax.plot(
-                    [0, axis_max],
-                    [0, axis_max],
-                    color="0.3",
-                    linestyle="--",
-                    linewidth=1,
-                )
-
-                ax.set_xlim(0, axis_max)
-                ax.set_ylim(0, axis_max)
-                ax.set_title(
-                    f"{estimator_labels[estimator]}, "
-                    rf"$\varepsilon={epsilon:g}$"
-                )
-                ax.grid(alpha=0.2)
-
-                if i == 2:
-                    ax.set_xlabel("Analytical MSE")
-                if j == 0:
-                    ax.set_ylabel("Empirical MSE")
-
-        # One shared legend for the different values of m.
-        handles = [
-            Line2D(
-                [0], [0],
-                marker="o",
-                color=colors[m],
-                linestyle="none",
-                label=f"m={m}",
-            )
-            for m in OBSERVABLE_COUNTS
-        ]
-        handles.append(
-            Line2D(
-                [0], [0],
-                color="0.3",
-                linestyle="--",
-                label="Perfect agreement",
-            )
-        )
-
-        figure.legend(
-            handles=handles,
-            loc="outside upper center",
-            ncol=len(handles),
-        )
-
-        figure.suptitle(
-            f"Analytical vs. empirical MSE — {state.capitalize()} states"
-        )
-
-        figure.savefig(
-            f"{output_dir}/mse_comparison_{state}.png",
-            dpi=210,
-            bbox_inches="tight",
-        )
-        plt.close(figure)
-
-
-def make_failure_rate_figure(rows, output_dir):
-    """
-    Generate a 3x3 grid of failure-probability plots.
-
-    Rows correspond to state types.
-    Columns correspond to error tolerances epsilon.
-
-    Each panel shows all tested values of m and all three estimators.
-    Estimators are distinguished by color and line style.
-    Values of m are distinguished by marker shape.
-    Markers are staggered across estimators to make overlapping
-    curves identifiable.
-    """
-
-    # Different line styles identify the estimators.
-    line_styles = {
-        "mean": "-",
-        "shrinkage": "--",
-        "projection": ":",
-    }
-
-    # Different markers identify the number of observables.
-    marker_list = ("o", "s", "^", "D", "v", "P", "X", "*")
-    m_values = sorted(set(row["m"] for row in rows))
-    markers = {
-        m: marker_list[i % len(marker_list)]
-        for i, m in enumerate(m_values)
-    }
-
-    # One row of panels per state; one column per epsilon.
-    figure, axes = plt.subplots(
-        3, 3,
-        figsize=(15, 12),
-        sharex=True,
-        sharey=True,
-        layout="constrained",
-    )
-
-    for i, state in enumerate(STATES):
-        for j, epsilon in enumerate(PRECISIONS):
-            ax = axes[i, j]
-
-            for estimator_index, estimator in enumerate(ESTIMATORS):
-                for m in m_values:
-                    cells = [
-                        row for row in rows
-                        if row["state"] == state
-                        and row["epsilon"] == epsilon
-                        and row["estimator"] == estimator
-                        and row["m"] == m
-                    ]
-
-                    if not cells:
-                        continue
-
-                    # Sort by actual tau to ensure lines are plotted
-                    # in increasing measurement-budget order.
-                    cells = sorted(cells, key=lambda row: row["tau_actual"])
-
-                    x = np.array([row["tau_actual"] for row in cells])
-                    y = np.array([row["failure_probability"] for row in cells])
-                    lower = np.array([row["failure_ci_lower"] for row in cells])
-                    upper = np.array([row["failure_ci_upper"] for row in cells])
-
-                    color = COLORS[estimator]
-
-                    ax.plot(
-                        x,
-                        y,
-                        color=color,
-                        linestyle=line_styles[estimator],
-                        marker=markers[m],
-                        markersize=3.5,
-                        linewidth=1.2,
-                        markevery=(estimator_index, len(ESTIMATORS)),
-                        alpha=0.9,
-                    )
-
-                    # Keep confidence intervals subtle to avoid
-                    # overwhelming the many curves in each panel.
-                    ax.fill_between(
-                        x,
-                        lower,
-                        upper,
-                        color=color,
-                        alpha=0.035,
-                    )
-
-            # Target failure probability.
-            ax.axhline(
-                1 / 3,
-                color="0.25",
-                linestyle="--",
-                linewidth=1,
-                zorder=0,
-            )
-
-            # Explicitly include 1/3 as a labeled y-axis tick.
-            y_ticks = sorted(set(list(np.arange(0, 1.01, 0.2)) + [1 / 3]))
-            y_labels = ["1/3" if np.isclose(tick, 1 / 3) else f"{tick:g}" for tick in y_ticks]
-            ax.set_yticks(y_ticks, y_labels)
-
-            ax.set(
-                xscale="log",
-                ylim=(-0.02, 1.02),
-                title=f"{state.capitalize()}, " + rf"$\varepsilon={epsilon:g}$",
-            )
-            ax.xaxis.set_major_formatter(FuncFormatter(_format_decimal_tick))
-            ax.xaxis.set_minor_formatter(FuncFormatter(_format_decimal_tick))
-
-            ax.grid(alpha=0.2)
-
-            if i == 2:
-                ax.set_xlabel(
-                    r"Scaled copies $\tau = N\varepsilon^2/m^2$"
-                )
-
-            if j == 0:
-                ax.set_ylabel("Failure probability")
-
-    # Legend for estimators: color and line style.
-    estimator_handles = [
-        Line2D(
-            [0], [0],
-            color=COLORS[estimator],
-            linestyle=line_styles[estimator],
-            linewidth=1.5,
-            label=LABELS[estimator],
-        )
-        for estimator in ESTIMATORS
-    ]
-
-    # Legend for m: marker shape.
-    m_handles = [
-        Line2D(
-            [0], [0],
-            color="0.3",
-            marker=markers[m],
-            linestyle="none",
-            markersize=5,
-            label=f"m={m}",
-        )
-        for m in m_values
-    ]
-
-    # One combined figure legend.
-    figure.legend(
-        handles=estimator_handles + m_handles,
-        loc="outside upper center",
-        ncol=len(ESTIMATORS) + len(m_values),
-        fontsize=8,
-        bbox_to_anchor=(0.5, 1.0215)
-    )
-
-    figure.suptitle("Failure probability across states, error tolerances, and estimators", y=1.035)
-
-    figure.savefig(
-        f"{output_dir}/failure_rate_all_states.png",
-        dpi=210,
-        bbox_inches="tight",
-    )
-
-
-def make_empirical_threshold_figure(rows, thresholds, output_dir):
-    """
-    Generate figures of N_{2/3} * epsilon^2 versus m.
-
-    Produces:
-        1. A 3x3 grid with state-specific thresholds.
-        2. A 3x1 grid using the worst of the three state types.
-    """
-    state_thresholds = estimate_state_thresholds(rows)
-
-    _plot_threshold_figures(
-        thresholds,
-        state_thresholds,
-        output_dir,
-        normalized=False,
-    )
-
-
-def make_tau_threshold_figure(rows, thresholds, output_dir):
-    """
-    Generate figures of tau_{2/3} versus m.
-
-    Produces:
-        1. A 3x3 grid with state-specific thresholds.
-        2. A 3x1 grid using the worst of the three state types.
-    """
-    state_thresholds = estimate_state_thresholds(rows)
-
-    _plot_threshold_figures(
-        thresholds,
-        state_thresholds,
-        output_dir,
-        normalized=True,
-    )
-
-
 def summarize(rows, thresholds, elapsed, repetitions, seed):
     analytic_rows = [row for row in rows if math.isfinite(row["analytic_mse"])]
     z_scores = [(row["mse"] - row["analytic_mse"]) / row["mse_se"] for row in analytic_rows]
@@ -1024,7 +459,7 @@ def main():
     # print(anticommuting_strings(6))
 
     output_dir = "data"
-    repetitions = 5000
+    repetitions = 10000
     seed = 5678
     
     # verify_measurement_model() # No need to run this every time
@@ -1033,22 +468,25 @@ def main():
     start_time = time.perf_counter()
     rows = run_sweep(repetitions, seed)
     thresholds = estimate_thresholds(rows)
-    # state_thresholds = estimate_state_thresholds(rows)
+    state_thresholds = estimate_state_thresholds(rows)
     end_time = time.perf_counter()
 
     write_csv(f"{output_dir}/results.csv", rows)
     write_csv(f"{output_dir}/thresholds.csv", thresholds)
     
-    make_mse_figures(rows, output_dir)
-    make_failure_rate_figure(rows, output_dir)
-    make_empirical_threshold_figure(rows, thresholds, output_dir)
-    make_tau_threshold_figure(rows, thresholds, output_dir)
-
     summary = summarize(rows, thresholds, end_time - start_time, repetitions, seed)
     
     with open(os.path.join(output_dir, "summary.json"), "w") as stream:
         stream.write(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2), flush=True)
+
+    # Everything above this point computes the experiment, everything below only draws figures from its results
+    # We import plotting.py here instead of at the top of this file because plotting.py itself imports the experiment settings (PRECISIONS, STATES, ESTIMATORS, ...) from this file
+    # If the two files imported each other at the top, Python would be in the middle of loading one of them when the other one asks for it
+    plotting.make_mse_figures(rows, output_dir)
+    plotting.make_failure_rate_figure(rows, output_dir)
+    plotting.make_empirical_threshold_figure(thresholds, state_thresholds, output_dir)
+    plotting.make_tau_threshold_figure(thresholds, state_thresholds, output_dir)
 
 
 if __name__ == "__main__":

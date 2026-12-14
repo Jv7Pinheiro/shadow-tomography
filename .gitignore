@@ -1,5 +1,7 @@
 poetry.toml
 papers/
+data/failure
+data/threshold
 .mpl-cache
 .vscode/
 .venv/
